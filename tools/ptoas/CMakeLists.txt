@@ -337,26 +337,25 @@ if(PTOAS_ENABLE_ONLINE_CORE_COMPILE)
     DESTINATION "${_ptoas_online_dst}"
     COMPONENT PTOAS_Python)
 
-  # 3. Repo-owned project headers included by the _core TUs (PTOModule.cpp pulls
-  #    pto-c/Dialect/*; NativeModule.cpp pulls PTO/Transforms/*Service.h and
-  #    PTO/Support/CodeConstants.h). Staged under repo_include/ preserving their
-  #    include subpath. _core reuses the real LLVM/MLIR C++ closure staged under
-  #    mlir_include/ (item 9), the SAME tree the pybind11 family uses -- there is
-  #    no separate patched PybindAdaptors.h / minimal mlir-c list for _core.
-  install(FILES
-      "${CMAKE_SOURCE_DIR}/include/pto-c/Dialect/PTOCAPI.h"
-      "${CMAKE_SOURCE_DIR}/include/pto-c/Dialect/PTOEnums.h"
-    DESTINATION "${_ptoas_online_dst}/repo_include/pto-c/Dialect"
+  # 3. Repo-owned project headers included by the _core TUs. PTOModule.cpp
+  #    pulls PTO/Transforms/Passes.h, which transitively pulls the PTO IR
+  #    headers and the TableGen-generated *.inc fragments; a hand-maintained
+  #    file list here silently rots when those includes change, so stage the
+  #    whole PTO/ and pto-c/ include trees plus the generated fragments.
+  #    Staged under repo_include/ preserving their include subpath. _core
+  #    reuses the real LLVM/MLIR C++ closure staged under mlir_include/
+  #    (item 9), the SAME tree the pybind11 family uses -- there is no
+  #    separate patched PybindAdaptors.h / minimal mlir-c list for _core.
+  install(DIRECTORY
+      "${CMAKE_SOURCE_DIR}/include/PTO"
+      "${CMAKE_SOURCE_DIR}/include/pto-c"
+    DESTINATION "${_ptoas_online_dst}/repo_include"
     COMPONENT PTOAS_Python)
-  install(FILES
-      "${CMAKE_SOURCE_DIR}/include/PTO/Transforms/TileLibService.h"
-      "${CMAKE_SOURCE_DIR}/include/PTO/Transforms/SoftLibService.h"
-    DESTINATION "${_ptoas_online_dst}/repo_include/PTO/Transforms"
-    COMPONENT PTOAS_Python)
-  install(FILES
-      "${CMAKE_SOURCE_DIR}/include/PTO/Support/CodeConstants.h"
-    DESTINATION "${_ptoas_online_dst}/repo_include/PTO/Support"
-    COMPONENT PTOAS_Python)
+  install(DIRECTORY
+      "${CMAKE_BINARY_DIR}/include/PTO"
+    DESTINATION "${_ptoas_online_dst}/repo_include"
+    COMPONENT PTOAS_Python
+    FILES_MATCHING PATTERN "*.inc")
 
   # ---------------------------------------------------------------------------
   # Family extensions: _mlir (core), _mlirDialectsLLVM, _site_initialize_0.
@@ -423,37 +422,17 @@ if(PTOAS_ENABLE_ONLINE_CORE_COMPILE)
     DESTINATION "${_ptoas_online_dst}/src/mlir"
     COMPONENT PTOAS_Python)
 
-  # 9. Full LLVM/MLIR C++ header closure, driven by the frozen manifest under
-  #    online_manifest/. Regenerate the manifest on an LLVM upgrade with
-  #    online_manifest/gen_mlir_family_headers.sh. Blank/`#` lines are skipped.
-  set(_ptoas_family_manifest
-      "${CMAKE_CURRENT_SOURCE_DIR}/online_manifest/mlir_family_headers.manifest")
-  if(NOT EXISTS "${_ptoas_family_manifest}")
-    message(FATAL_ERROR
-      "PTOAS_ENABLE_ONLINE_CORE_COMPILE: missing header manifest "
-      "'${_ptoas_family_manifest}'")
-  endif()
-  file(STRINGS "${_ptoas_family_manifest}" _ptoas_family_headers)
-  foreach(_hdr IN LISTS _ptoas_family_headers)
-    string(STRIP "${_hdr}" _hdr)
-    if(_hdr STREQUAL "" OR _hdr MATCHES "^#")
-      continue()
-    endif()
-    set(_ptoas_found "")
-    foreach(_inc IN LISTS MLIR_INCLUDE_DIRS LLVM_INCLUDE_DIRS)
-      if(EXISTS "${_inc}/${_hdr}")
-        set(_ptoas_found "${_inc}/${_hdr}")
-        break()
-      endif()
-    endforeach()
-    if(NOT _ptoas_found)
-      message(FATAL_ERROR
-        "PTOAS_ENABLE_ONLINE_CORE_COMPILE: manifest header '${_hdr}' not found "
-        "in MLIR_INCLUDE_DIRS/LLVM_INCLUDE_DIRS")
-    endif()
-    get_filename_component(_ptoas_hdr_subdir "${_hdr}" DIRECTORY)
-    install(FILES "${_ptoas_found}"
-      DESTINATION "${_ptoas_online_dst}/mlir_include/${_ptoas_hdr_subdir}"
+  # 9. Full LLVM/MLIR C++ header closure. The frozen manifest under
+  #    online_manifest/ only covered the pybind11 family TUs; _core's
+  #    PTOModule.cpp transitively pulls dialect headers (via
+  #    PTO/Transforms/Passes.h -> PTO/IR/PTO.h -> mlir/Dialect/*) that the
+  #    manifest does not list, and regenerating it requires fixing the
+  #    generator's scan roots. Stage the full include roots instead
+  #    (source + build/generated, merged under mlir_include/); the trees
+  #    are tens of MB of text and compress well in the wheel.
+  foreach(_inc IN LISTS MLIR_INCLUDE_DIRS LLVM_INCLUDE_DIRS)
+    install(DIRECTORY "${_inc}/"
+      DESTINATION "${_ptoas_online_dst}/mlir_include"
       COMPONENT PTOAS_Python)
   endforeach()
 
